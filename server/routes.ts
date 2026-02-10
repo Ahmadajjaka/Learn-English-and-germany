@@ -35,15 +35,16 @@ export async function registerRoutes(
 
   // Start Bot
   // Check if token exists
-  if (process.env.TELEGRAM_BOT_TOKEN) {
+  const telegramToken = process.env.TELEGRAM_TOKEN || process.env.TELEGRAM_BOT_TOKEN;
+  if (telegramToken) {
     console.log("Starting Telegram Bot...");
     try {
-      setupBot(process.env.TELEGRAM_BOT_TOKEN);
+      setupBot(telegramToken);
     } catch (e) {
       console.error("Failed to start bot:", e);
     }
   } else {
-    console.warn("TELEGRAM_BOT_TOKEN not found. Bot will not start.");
+    console.warn("TELEGRAM_TOKEN not found. Bot will not start.");
   }
 
   // Seed Data
