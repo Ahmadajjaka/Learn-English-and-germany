@@ -66,6 +66,61 @@ export function setupBot(token: string) {
     await ctx.reply("Starting Free Conversation mode. You can send me voice or text messages! I'll reply in voice.");
   });
 
+  bot.hears("🎭 Scenario", async (ctx) => {
+    const telegramId = ctx.from.id.toString();
+    const user = await storage.getUserByTelegramId(telegramId);
+    if (!user) return ctx.reply("Please /start first.");
+
+    const activeSession = await storage.getLastActiveSession(user.id);
+    if (activeSession) await storage.endSession(activeSession.id);
+
+    await storage.createSession({
+      userId: user.id,
+      mode: "scenario",
+      topic: "Restaurant Ordering", // Default scenario for now
+    });
+
+    await ctx.reply("🎭 Scenario Mode: You are at a restaurant. I am the waiter. What would you like to order?");
+  });
+
+  bot.hears("📝 Correction Mode", async (ctx) => {
+    const telegramId = ctx.from.id.toString();
+    const user = await storage.getUserByTelegramId(telegramId);
+    if (!user) return ctx.reply("Please /start first.");
+
+    const activeSession = await storage.getLastActiveSession(user.id);
+    if (activeSession) await storage.endSession(activeSession.id);
+
+    await storage.createSession({
+      userId: user.id,
+      mode: "correction",
+      topic: "General",
+    });
+
+    await ctx.reply("📝 Correction Mode: Speak freely. I will strictly correct your grammar and pronunciation after every message.");
+  });
+
+  bot.hears("📚 Vocabulary", async (ctx) => {
+    const telegramId = ctx.from.id.toString();
+    const user = await storage.getUserByTelegramId(telegramId);
+    if (!user) return ctx.reply("Please /start first.");
+
+    const activeSession = await storage.getLastActiveSession(user.id);
+    if (activeSession) await storage.endSession(activeSession.id);
+
+    await storage.createSession({
+      userId: user.id,
+      mode: "vocabulary",
+      topic: "General",
+    });
+
+    await ctx.reply("📚 Vocabulary Mode: I will teach you new words. Let's start with 'Perseverance'. Do you know what it means?");
+  });
+
+  bot.hears("⚙️ Settings", async (ctx) => {
+     ctx.reply("Settings are coming soon! You will be able to change your target language and difficulty level.");
+  });
+
   // Handle Voice Messages
   bot.on(message("voice"), async (ctx) => {
     try {
