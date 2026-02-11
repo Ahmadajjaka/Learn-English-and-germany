@@ -3,7 +3,6 @@ import { message } from "telegraf/filters";
 import { storage } from "./storage";
 import { openai, speechToText, textToSpeech, ensureCompatibleFormat } from "./replit_integrations/audio/client";
 import axios from "axios";
-import { type Readable } from "stream";
 
 // Helper to download file from Telegram
 async function downloadFile(url: string): Promise<Buffer> {
@@ -15,9 +14,31 @@ async function downloadFile(url: string): Promise<Buffer> {
   return Buffer.from(response.data);
 }
 
+// Persona & Language Configuration
+const PERSONAS = {
+  beginner: {
+    system_prompt: "You are a patient language tutor for a Beginner student (CEFR A1). Speak slowly and clearly. Use very simple vocabulary and short sentences. Correct every mistake gently. Focus on basic greetings, numbers, and daily objects.",
+    voice_speed: 0.9,
+  },
+  intermediate: {
+    system_prompt: "You are a conversational partner for an Intermediate student (CEFR B1). Speak at a natural but clear pace. Use varied vocabulary. Correct only major grammatical errors that affect meaning. Discuss hobbies, work, and travel.",
+    voice_speed: 1.0,
+  },
+  advanced: {
+    system_prompt: "You are a sophisticated language partner for an Advanced student (CEFR C1). Speak at a fast, native pace. Use idioms, complex sentence structures, and slang. Be strict with grammar and nuance. Discuss abstract ideas, news, and culture.",
+    voice_speed: 1.1,
+  }
+};
+
+const LANGUAGES = {
+  en: { name: "English", voice: "alloy", code: "en" },
+  de: { name: "German", voice: "onyx", code: "de" }, // Onyx sounds a bit deeper/serious, good for German context maybe, or just distinct.
+};
+
 // Bot setup
 export function setupBot(token: string) {
   const bot = new Telegraf(token);
+  const WEB_APP_URL = `https://${process.env.REPLIT_DEV_DOMAIN}/quiz`;
 
   // Start command
   bot.command("start", async (ctx) => {
@@ -37,14 +58,70 @@ export function setupBot(token: string) {
 
     await ctx.reply(
       `Welcome ${username}! I am your AI Language Practice Partner. 🤖\n\n` +
+      `Current Settings: ${LANGUAGES[user.targetLanguage as keyof typeof LANGUAGES]?.name || "English"} | ${user.level}\n` +
       `Choose a mode to start practicing:`,
       Markup.keyboard([
         ["🗣 Free Conversation", "🎭 Scenario"],
         ["📝 Correction Mode", "📚 Vocabulary"],
-        ["⚙️ Settings", "📊 My Stats"]
+        ["🇩🇪/🇺🇸 Change Language", "📶 Change Level"],
+        [Markup.button.webApp("🧠 Take a Quiz", WEB_APP_URL)],
+        ["📊 My Stats"]
       ]).resize()
     );
   });
+
+  // Change Language
+  bot.hears("🇩🇪/🇺🇸 Change Language", async (ctx) => {
+    await ctx.reply("Choose your target language:", Markup.inlineKeyboard([
+      Markup.button.callback("🇺🇸 English", "set_lang_en"),
+      Markup.button.callback("🇩🇪 German", "set_lang_de")
+    ]));
+  });
+
+  bot.action("set_lang_en", async (ctx) => {
+    const telegramId = ctx.from.id.toString();
+    const user = await storage.getUserByTelegramId(telegramId);
+    if (user) await storage.updateUser(user.id, { targetLanguage: "en" });
+    await ctx.reply("Language set to English 🇺🇸");
+  });
+
+  bot.action("set_lang_de", async (ctx) => {
+    const telegramId = ctx.from.id.toString();
+    const user = await storage.getUserByTelegramId(telegramId);
+    if (user) await storage.updateUser(user.id, { targetLanguage: "de" });
+    await ctx.reply("Language set to German 🇩🇪");
+  });
+
+  // Change Level
+  bot.hears("📶 Change Level", async (ctx) => {
+    await ctx.reply("Choose your proficiency level:", Markup.inlineKeyboard([
+      Markup.button.callback("🟢 Beginner", "set_level_beginner"),
+      Markup.button.callback("🟡 Intermediate", "set_level_intermediate"),
+      Markup.button.callback("🔴 Advanced", "set_level_advanced")
+    ]));
+  });
+
+  bot.action("set_level_beginner", async (ctx) => {
+    const telegramId = ctx.from.id.toString();
+    const user = await storage.getUserByTelegramId(telegramId);
+    if (user) await storage.updateUser(user.id, { level: "beginner" });
+    await ctx.reply("Level set to Beginner 🟢. I will speak slowly and simply.");
+  });
+
+  bot.action("set_level_intermediate", async (ctx) => {
+    const telegramId = ctx.from.id.toString();
+    const user = await storage.getUserByTelegramId(telegramId);
+    if (user) await storage.updateUser(user.id, { level: "intermediate" });
+    await ctx.reply("Level set to Intermediate 🟡. We will have natural conversations.");
+  });
+
+  bot.action("set_level_advanced", async (ctx) => {
+    const telegramId = ctx.from.id.toString();
+    const user = await storage.getUserByTelegramId(telegramId);
+    if (user) await storage.updateUser(user.id, { level: "advanced" });
+    await ctx.reply("Level set to Advanced 🔴. Prepare for complex topics!");
+  });
+
 
   // Handle Mode Selection
   bot.hears("🗣 Free Conversation", async (ctx) => {
@@ -63,62 +140,8 @@ export function setupBot(token: string) {
       topic: "General",
     });
 
-    await ctx.reply("Starting Free Conversation mode. You can send me voice or text messages! I'll reply in voice.");
-  });
-
-  bot.hears("🎭 Scenario", async (ctx) => {
-    const telegramId = ctx.from.id.toString();
-    const user = await storage.getUserByTelegramId(telegramId);
-    if (!user) return ctx.reply("Please /start first.");
-
-    const activeSession = await storage.getLastActiveSession(user.id);
-    if (activeSession) await storage.endSession(activeSession.id);
-
-    await storage.createSession({
-      userId: user.id,
-      mode: "scenario",
-      topic: "Restaurant Ordering", // Default scenario for now
-    });
-
-    await ctx.reply("🎭 Scenario Mode: You are at a restaurant. I am the waiter. What would you like to order?");
-  });
-
-  bot.hears("📝 Correction Mode", async (ctx) => {
-    const telegramId = ctx.from.id.toString();
-    const user = await storage.getUserByTelegramId(telegramId);
-    if (!user) return ctx.reply("Please /start first.");
-
-    const activeSession = await storage.getLastActiveSession(user.id);
-    if (activeSession) await storage.endSession(activeSession.id);
-
-    await storage.createSession({
-      userId: user.id,
-      mode: "correction",
-      topic: "General",
-    });
-
-    await ctx.reply("📝 Correction Mode: Speak freely. I will strictly correct your grammar and pronunciation after every message.");
-  });
-
-  bot.hears("📚 Vocabulary", async (ctx) => {
-    const telegramId = ctx.from.id.toString();
-    const user = await storage.getUserByTelegramId(telegramId);
-    if (!user) return ctx.reply("Please /start first.");
-
-    const activeSession = await storage.getLastActiveSession(user.id);
-    if (activeSession) await storage.endSession(activeSession.id);
-
-    await storage.createSession({
-      userId: user.id,
-      mode: "vocabulary",
-      topic: "General",
-    });
-
-    await ctx.reply("📚 Vocabulary Mode: I will teach you new words. Let's start with 'Perseverance'. Do you know what it means?");
-  });
-
-  bot.hears("⚙️ Settings", async (ctx) => {
-     ctx.reply("Settings are coming soon! You will be able to change your target language and difficulty level.");
+    const langName = LANGUAGES[user.targetLanguage as keyof typeof LANGUAGES]?.name || "English";
+    await ctx.reply(`Starting Free Conversation mode in ${langName}. You can send me voice or text messages! I'll reply in voice.`);
   });
 
   // Handle Voice Messages
@@ -158,14 +181,21 @@ export function setupBot(token: string) {
         sessionId: session.id,
         role: "user",
         content: userText,
-        audioUrl: "telegram_voice", // Placeholder, we don't store files permanently yet
+        audioUrl: "telegram_voice",
       });
 
-      // Generate AI Response
-      // We need chat history
+      // --- AI LOGIC WITH PERSONA ---
+      const langCode = user.targetLanguage || "en";
+      const level = user.level || "beginner";
+      const personaConfig = PERSONAS[level as keyof typeof PERSONAS] || PERSONAS.beginner;
+      const langConfig = LANGUAGES[langCode as keyof typeof LANGUAGES] || LANGUAGES.en;
+
+      const systemPrompt = `${personaConfig.system_prompt} The target language is ${langConfig.name}. ONLY speak in ${langConfig.name} unless asked otherwise.`;
+
+      // Get conversation history
       const history = await storage.getSessionMessages(session.id);
       const messages = [
-        { role: "system", content: "You are a helpful language tutor. Reply in English. Keep it conversational." },
+        { role: "system", content: systemPrompt },
         ...history.map(m => ({ role: m.role as "user" | "assistant", content: m.content || "" })),
         { role: "user", content: userText }
       ];
@@ -185,7 +215,7 @@ export function setupBot(token: string) {
       });
 
       // Convert to Speech
-      const audioBuffer = await textToSpeech(aiText);
+      const audioBuffer = await textToSpeech(aiText, langConfig.voice as any);
 
       // Send Voice Reply
       await ctx.sendVoice({ source: audioBuffer }, { caption: aiText });
@@ -204,7 +234,7 @@ export function setupBot(token: string) {
     if (text.startsWith("/")) return;
 
     // Handle menu buttons
-    if (["🗣 Free Conversation", "🎭 Scenario", "📝 Correction Mode", "📚 Vocabulary", "⚙️ Settings", "📊 My Stats"].includes(text)) {
+    if (["🗣 Free Conversation", "🎭 Scenario", "📝 Correction Mode", "📚 Vocabulary", "⚙️ Settings", "📊 My Stats", "🇩🇪/🇺🇸 Change Language", "📶 Change Level"].includes(text)) {
       return; // Handled by hears
     }
 
@@ -231,10 +261,17 @@ export function setupBot(token: string) {
         content: text,
       });
 
-      // Generate AI Response
+      // --- AI LOGIC WITH PERSONA ---
+      const langCode = user.targetLanguage || "en";
+      const level = user.level || "beginner";
+      const personaConfig = PERSONAS[level as keyof typeof PERSONAS] || PERSONAS.beginner;
+      const langConfig = LANGUAGES[langCode as keyof typeof LANGUAGES] || LANGUAGES.en;
+
+      const systemPrompt = `${personaConfig.system_prompt} The target language is ${langConfig.name}. ONLY speak in ${langConfig.name} unless asked otherwise.`;
+
       const history = await storage.getSessionMessages(session.id);
       const messages = [
-        { role: "system", content: "You are a helpful language tutor. Reply in English. Keep it conversational." },
+        { role: "system", content: systemPrompt },
         ...history.map(m => ({ role: m.role as "user" | "assistant", content: m.content || "" })),
         { role: "user", content: text }
       ];
@@ -265,8 +302,9 @@ export function setupBot(token: string) {
   bot.hears("📊 My Stats", async (ctx) => {
      const telegramId = ctx.from.id.toString();
      const stats = await storage.getUserStats(telegramId);
+     const user = await storage.getUserByTelegramId(telegramId);
      await ctx.reply(
-       `📊 Your Stats:\n\n` +
+       `📊 Your Stats (${user?.targetLanguage === 'de' ? '🇩🇪' : '🇺🇸'} - ${user?.level}):\n\n` +
        `Total Sessions: ${stats.totalSessions}\n` +
        `Messages Exchanged: ${stats.totalMessages}\n` +
        `Vocabulary Learned: ${stats.vocabularyCount}\n`
