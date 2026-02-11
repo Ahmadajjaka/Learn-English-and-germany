@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Quiz from "@/pages/quiz";
+import WebChat from "@/pages/chat";
 
 function Router() {
   return (
@@ -12,7 +13,9 @@ function Router() {
       {/* Quiz Page for Telegram Web App */}
       <Route path="/quiz" component={Quiz} />
       
-      {/* Default route to Not Found for now since we don't have a main landing page yet (or we can add one later) */}
+      {/* Web Chat Interface (Landing Page) */}
+      <Route path="/" component={WebChat} />
+      
       <Route component={NotFound} />
     </Switch>
   );

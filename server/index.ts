@@ -59,7 +59,13 @@ app.use((req, res, next) => {
   next();
 });
 
-(async () => {
+// Keep-alive
+  setInterval(() => {
+    const port = process.env.PORT || "5000";
+    fetch(`http://0.0.0.0:${port}/api/health`).catch(() => {});
+  }, 240000);
+
+  (async () => {
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {

@@ -8,7 +8,11 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  
+  // Health check for keep-alive
+  app.get("/api/health", (req, res) => {
+    res.status(200).json({ status: "ok" });
+  });
+
   // Dashboard API
   app.get(api.users.stats.path, async (req, res) => {
     const telegramId = req.params.telegramId;
